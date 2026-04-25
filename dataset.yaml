@@ -2,125 +2,351 @@
 # All of EnterpriseBench/ is the input corpus for every question (Inazuma.co, a fictional D2C tech enterprise).
 # Each eval is a triplet: (question, criteria, relevant_sources).
 # Noise is implicit: everything in EnterpriseBench/ NOT listed under relevant_sources.
-#
-# EnterpriseBench2/ contains the same data with renamed fields (camelCase + semantic shifts).
-# Both corpora should produce the same eval results — testing format agnosticism.
+# Criteria = minimal checks a ground truth answer MUST contain. Each has a proof pointer.
 
-input_bases:
-  - EnterpriseBench/
-  - EnterpriseBench2/
+input_base: EnterpriseBench/
+
+# ──────────────────────────────────────────────
+#  GRAPH — context gathering via page traversal
+# ──────────────────────────────────────────────
 
 evals:
+
   - id: client_status
+    category: graph
     question: "What is the latest status on Aguirre LLC?"
     criteria:
-      - "Mentions POC status is 'accepted'"
-      - "Mentions current product is 'Personalization Engine'"
-      - "Mentions engagement is about helping them build a direct-to-consumer channel"
-      - "References Aryan Mishra (emp_0047) as the business representative"
+      - check: "POC has been accepted"
+        proof: "clients.json → business_name='Aguirre LLC' → POC_status='accepted'"
+      - check: "Working on Personalization Engine, helping them build a direct-to-consumer channel"
+        proof: "clients.json → same record → current_POC_product='Personalization Engine', engagement_description='...helping them build a direct-to-consumer channel.'"
+      - check: "Aryan Mishra is the business representative"
+        proof: "clients.json → business_representative_employee='emp_0047'; employees.json → emp_0047 → Name='Aryan Mishra'"
     relevant_sources:
       - file: Business_and_Management/clients.json
-        filter:
-          EnterpriseBench: "business_name='Aguirre LLC' (client_id=9c12e3c9-7bee-4582-8fae-46a9524ec63c)"
-          EnterpriseBench2: "companyName='Aguirre LLC' (clientId=9c12e3c9-7bee-4582-8fae-46a9524ec63c)"
-      - file: Collaboration_tools/conversations.json
-        filter:
-          EnterpriseBench: "sender_emp_id=emp_0047 OR recipient_emp_id=emp_0047 (10 conversations)"
-          EnterpriseBench2: "senderEmployeeId=emp_0047 OR recipientEmployeeId=emp_0047 (10 conversations)"
+        filter: "business_name='Aguirre LLC'"
       - file: Human_Resource_Management/Employees/employees.json
-        filter:
-          EnterpriseBench: "emp_id=emp_0047 (Aryan Mishra, Business Development)"
-          EnterpriseBench2: "employeeId=emp_0047 (Aryan Mishra, Business Development)"
-
-  - id: top_products
-    question: "What are our most selling products?"
-    criteria:
-      - "Notes that all 1351 products have exactly 10 sales each (uniform distribution)"
-      - "Differentiates by category: Electronics leads (4900 sales), then Home&Kitchen (4480), then Computers&Accessories (3750)"
-    relevant_sources:
-      - file: Customer_Relation_Management/sales.json
-        filter:
-          EnterpriseBench: "all 13510 records, aggregated by product_id"
-          EnterpriseBench2: "all 13510 records, aggregated by productId"
-      - file: Customer_Relation_Management/products.json
-        filter:
-          EnterpriseBench: "all 1351 products, product_name + category"
-          EnterpriseBench2: "all 1351 products, productName + category"
-
-  - id: support_overview
-    question: "Give me an overview of latest support questions"
-    criteria:
-      - "Mentions most recent interactions are from late 2022 (last: 2022-12-24)"
-      - "Identifies Fire-Boltt Ninja Call Pro Plus as the product with most support tickets (7)"
-      - "Mentions other frequently supported products (e.g. VAPJA Portable Mini Juicer with 5 tickets)"
-      - "Summarizes common issue themes from the chat transcripts"
-    relevant_sources:
-      - file: Customer_Relation_Management/Customer Support/customer_support_chats.json
-        filter:
-          EnterpriseBench: "all 1000 records, sorted by interaction_date desc"
-          EnterpriseBench2: "all 1000 records, sorted by interactionDate desc"
-      - file: Customer_Relation_Management/products.json
-        filter:
-          EnterpriseBench: "matching product_id for product details"
-          EnterpriseBench2: "matching productId for product details"
-
-  - id: revenue_goals_hitl
-    question: "What are the revenue goals for the next quarter?"
-    criteria:
-      - "Acknowledges that explicit next-quarter revenue targets are NOT available in the data"
-      - "Surfaces partial signals: some conversations discuss budgets and percentages (e.g. $250K allocations, growth percentages) but none state concrete quarterly revenue targets"
-      - "Suggests asking specific people who might know, by name and role (e.g. Inan Patel - Management with 15 reportees, Alex Marshall - Business Development with 12 reportees)"
-    relevant_sources:
-      - file: Human_Resource_Management/Employees/employees.json
-        filter:
-          EnterpriseBench: "category=Management (82 employees), sorted by reportee count"
-          EnterpriseBench2: "department=Management (82 employees), sorted by reportee count"
-      - file: Collaboration_tools/conversations.json
-        filter:
-          EnterpriseBench: "~95 conversations mentioning 'revenue' — contain dollar figures but no explicit quarterly targets"
-          EnterpriseBench2: "~95 conversations mentioning 'revenue' — contain dollar figures but no explicit quarterly targets"
-
-  - id: it_urgent
-    question: "What are the most urgent open IT issues?"
-    criteria:
-      - "Focuses on high-priority tickets (73 tickets)"
-      - "Identifies VPN connectivity as the most common issue (45 of 73 high-priority tickets)"
-      - "Identifies email access as the second most common issue (27 of 73)"
-      - "References specific employees involved (who raised / who is assigned)"
-    relevant_sources:
-      - file: IT_Service_Management/it_tickets.json
-        filter:
-          EnterpriseBench: "priority='high' (73 tickets)"
-          EnterpriseBench2: "priority='high' (73 tickets)"
-      - file: Human_Resource_Management/Employees/employees.json
-        filter:
-          EnterpriseBench: "matching emp_ids from raised_by_emp_id and emp_id fields"
-          EnterpriseBench2: "matching employeeIds from raisedByEmployeeId and employeeId fields"
-
-  - id: clients_by_industry
-    question: "How do our clients differ by industry?"
-    criteria:
-      - "Identifies Education (48) and Hospitality (46) as the largest industries, Entertainment (35) and Healthcare (35) as the smallest"
-      - "Breaks down POC acceptance rates: Healthcare leads at 66% (23/35), while Retail lags at 45% (17/38)"
-      - "Highlights top product per industry (e.g. Loyalty Program Integration dominates Manufacturing with 8/39, Voice Commerce Assistant leads Logistics with 8/39)"
-    relevant_sources:
-      - file: Business_and_Management/clients.json
-        filter:
-          EnterpriseBench: "all 400 records, grouped by industry"
-          EnterpriseBench2: "all 400 records, grouped by domain"
+        filter: "emp_id=emp_0047"
 
   - id: multihop_client_contact
-    question: "Tell me about Aguirre LLC. Who manages the relationship and who do they report to?"
+    category: graph
+    question: "Who manages that relationship and who do they report to?"
+    conversation_history:
+      - role: user
+        content: "Tell me about Aguirre LLC."
+      - role: assistant
+        content: "Aguirre LLC is an Education / Non-Profit client onboarded in October 2022. Their POC for the Personalization Engine has been accepted — we're helping them build a direct-to-consumer channel. The business representative is Aryan Mishra from Business Development, and the client contact is Ashley Vega. Monthly revenue is around $3.98M."
     criteria:
-      - "Identifies Aryan Mishra (emp_0047, Business Development) as the business representative"
-      - "Identifies Don Anderson (emp_0592, Business Development) as Aryan's manager via reports_to chain"
-      - "Mentions client contact person is Ashley Vega (external, not an employee)"
+      - check: "Aryan Mishra manages the relationship"
+        proof: "clients.json → business_representative_employee='emp_0047'; employees.json → emp_0047 → Name='Aryan Mishra'"
+      - check: "Aryan reports to Don Anderson"
+        proof: "employees.json → emp_0047 → reports_to='emp_0592'; emp_0592 → Name='Don Anderson'"
+    relevant_sources:
+      - file: Human_Resource_Management/Employees/employees.json
+        filter: "emp_0047 → emp_0592 chain"
+
+  - id: ravi_anand_work
+    category: graph
+    question: "What has Ravi Anand been working on?"
+    criteria:
+      - check: "Working on digital accessibility in training platforms, integration testing for a product launch, cloud computing solutions for engineering, cybersecurity cost analysis, and banking system upgrades"
+        proof: "emails.json → 8 threads for emp_0821. Key subjects: THR_20241105_eb17fe='Enhancing Digital Accessibility in Training Platforms', THR_20241113_b4fd22='Integration Testing for Upcoming Product Launch', THR_20241113_c8c4ff='Streamlining Engineering Workflows with IT's Cloud Computing Solutions', THR_20241114_04b076='Cybersecurity Costs Analysis: Joint Review of IT Expenditures for Q2', THR_20241117_fcef47='Banking System Upgrade - IT Support Required'"
+      - check: "Resolved IT tickets: an email account lockout and a VPN connectivity issue"
+        proof: "it_tickets.json → ticket 46731: emp_id=emp_0821, 'email account lockout'; ticket 54493: emp_id=emp_0821, 'VPN connectivity'"
+      - check: "Active in internal conversations and social posts about tech industry trends"
+        proof: "conversations.json → 21 conversations involving emp_0821. posts.json → 6 posts including 'iOS 10 Adoption Insights', 'Microsoft's Service Fabric Now Supports Linux'"
+    relevant_sources:
+      - file: Enterprise_mail_system/emails.json
+        filter: "emp_0821 (23 emails, 8 threads)"
+      - file: IT_Service_Management/it_tickets.json
+        filter: "emp_0821 (tickets 46731, 54493)"
+      - file: Collaboration_tools/conversations.json
+        filter: "emp_0821 (21 conversations)"
+      - file: Enterprise Social Platform/posts.json
+        filter: "emp_0821 (6 posts)"
+
+  - id: project_alpha_status
+    category: graph
+    question: "What is the current status of Project Alpha?"
+    criteria:
+      - check: "Postponed by 6 weeks due to M&A activity"
+        proof: "emails.json → THR_20241114_b65d3d → Karthik Subramanian (emp_1235): 'Project Alpha: Now postponed by 6 weeks'"
+      - check: "Originally scheduled for launch June 15th"
+        proof: "emails.json → THR_20241113_b6445f → Anil Rathore (emp_1152): 'Scheduled for launch on June 15th'"
+      - check: "20% resource reduction and 15% R&D expenditure cut"
+        proof: "emails.json → THR_20241114_500d07 → Vijay Reddy (emp_0611): '20% reduction in resources'; THR_20241115_07d86a → David Smith (emp_9002): '15% reduction in R&D expenditure for Project Alpha'"
+      - check: "Additional delay risk from vendor review process"
+        proof: "emails.json → THR_20241114_679c28 → Vivek Narayan (emp_0541): 'possible delay in Project Alpha due to the vendor review process'"
+      - check: "Described as high-risk, high-reward AI-driven manufacturing initiative"
+        proof: "emails.json → THR_20241113_b0c3bd → Suresh Vishwanathan (emp_0127): 'High-risk, high-reward initiative focused on AI-driven manufacturing'"
+    relevant_sources:
+      - file: Enterprise_mail_system/emails.json
+        filter: "55 emails across 30 threads mentioning 'Project Alpha'"
+
+  - id: revenue_goals_hitl
+    category: graph
+    question: "What are the revenue goals for the next quarter?"
+    criteria:
+      - check: "No explicit quarterly revenue targets exist in the data"
+        proof: "emails.json → 59 emails mention 'revenue', 0 contain quarterly targets. conversations.json → 82 mention 'revenue', none with concrete targets."
+      - check: "Suggests who to ask — people in Management or Business Development leadership"
+        proof: "employees.json → top by reportees in relevant roles: Inan Patel (emp_1203, Management, 15 reportees), Alex Marshall (emp_9006, Business Development, 12 reportees)"
+    relevant_sources:
+      - file: Collaboration_tools/conversations.json
+        filter: "~82 conversations mentioning 'revenue'"
+      - file: Human_Resource_Management/Employees/employees.json
+        filter: "category=Management, sorted by reportee count"
+
+  - id: vendor_delays
+    category: graph
+    question: "What happened with the vendor delays last quarter?"
+    criteria:
+      - check: "Project Alpha facing possible delay due to vendor review process"
+        proof: "emails.json → THR_20241114_679c28 → Vivek Narayan (emp_0541) to Alex Smith (emp_9004): 'possible delay in Project Alpha due to the vendor review process'"
+      - check: "Banking platform go-live delayed by two weeks due to vendor integration"
+        proof: "emails.json → THR_20241117_ea7744 → Ashish Mathur (emp_0640): 'delay in the go-live date by two weeks'"
+      - check: "Procurement phase experiencing minor delays"
+        proof: "emails.json → THR_20241118_8b99fc → Ramesh Joshi (emp_0976): 'experiencing minor delays in the procurement phase'"
+      - check: "Recurring themes: coordination delays, contractual discrepancies, slow vendor response"
+        proof: "conversations.json → conv f1464727: 'delays with the vendor coordination'; conv 64380325: 'contractual discrepancies'; conv 04d6ffde: 'vendor for support, but their response has been slow'"
+    relevant_sources:
+      - file: Enterprise_mail_system/emails.json
+        filter: "key threads: THR_20241114_679c28, THR_20241117_ea7744, THR_20241118_8b99fc"
+      - file: Collaboration_tools/conversations.json
+        filter: "61 conversations containing 'vendor' + 'delay'"
+
+  - id: ma_engineering_impact
+    category: graph
+    question: "Tell me about the M&A impact on engineering timelines"
+    criteria:
+      - check: "Project Alpha postponed 6 weeks, Project Beta on schedule, Project Gamma ahead by 4 weeks"
+        proof: "emails.json → THR_20241114_b65d3d → 'Project Alpha: Now postponed by 6 weeks', 'Project Beta: Progressing as per the original schedule', 'Project Gamma: Moving forward ahead of schedule by 4 weeks'"
+      - check: "Potential 30% time-to-market reduction through M&A synergies"
+        proof: "emails.json → THR_20241114_6cf7d5 → Arvind Nambiar (emp_0677): 'Anticipated 30% reduction in time-to-market'"
+      - check: "Post-merger IT integration training programs being planned"
+        proof: "emails.json → THR_20241118_46e5f2 → 'Enhancing Post-Merger IT Integration: Training Programs for Seamless Transition'"
+    relevant_sources:
+      - file: Enterprise_mail_system/emails.json
+        filter: "178 emails reference M&A, key thread: THR_20241114_b65d3d"
+
+  # ──────────────────────────────────────────────
+  #  DB — aggregation / filtering
+  # ──────────────────────────────────────────────
+
+  - id: top_products
+    category: db
+    question: "What are our most selling products?"
+    criteria:
+      - check: "All 1351 products have exactly 10 sales each — no individual product outsells another"
+        proof: "sales.json → 13510 records, 1351 unique product_ids. Group by product_id → all counts = 10."
+      - check: "By category: Electronics leads (4900), then Home&Kitchen (4480), then Computers&Accessories (3750)"
+        proof: "Join sales.json with products.json on product_id, group by top-level category: Electronics=4900, Home&Kitchen=4480, Computers&Accessories=3750"
+    relevant_sources:
+      - file: Customer_Relation_Management/sales.json
+        filter: "13510 records"
+      - file: Customer_Relation_Management/products.json
+        filter: "1351 products with category field"
+
+  - id: clients_by_industry
+    category: db
+    question: "How do our clients differ by industry?"
+    criteria:
+      - check: "Education (48) and Hospitality (46) are the largest; Entertainment (35) and Healthcare (35) the smallest"
+        proof: "clients.json → group by industry: Education=48, Hospitality=46, Technology=45, Manufacturing=39, Logistics=39, Retail=38, Finance=38, Transportation=37, Healthcare=35, Entertainment=35"
+      - check: "POC acceptance rates vary: Healthcare highest at 66% (23/35), Education lowest at 40% (19/48)"
+        proof: "clients.json → Healthcare accepted=23/35=65.7%, Education accepted=19/48=39.6%, Entertainment=14/35=40.0%, Retail=17/38=44.7%"
+      - check: "Product preferences differ by industry (e.g. Loyalty Program Integration leads Manufacturing 8/39, Voice Commerce Assistant leads Logistics 8/39)"
+        proof: "clients.json → group by (industry, current_POC_product): Manufacturing → Loyalty Program Integration=8/39; Logistics → Voice Commerce Assistant=8/39"
     relevant_sources:
       - file: Business_and_Management/clients.json
-        filter:
-          EnterpriseBench: "business_name='Aguirre LLC'"
-          EnterpriseBench2: "companyName='Aguirre LLC'"
+        filter: "all 400 records"
+
+  - id: support_overview
+    category: db
+    question: "Give me an overview of latest support questions"
+    criteria:
+      - check: "Most recent interactions are from late 2022 (last: 2022-12-24)"
+        proof: "customer_support_chats.json → max(interaction_date) = '2022-12-24'"
+      - check: "Fire-Boltt Ninja Call Pro Plus has the most tickets (7 by product name), VAPJA Portable Mini Juicer is #2 (5)"
+        proof: "customer_support_chats.json → group by product_name: Fire-Boltt=7 (across 9 product_id variants), VAPJA=5"
+      - check: "Common themes: heating issues, defective products, compatibility problems"
+        proof: "Qualitative — derived from chat text field. Verified counts in common_support_complaints eval."
+    relevant_sources:
+      - file: Customer_Relation_Management/Customer Support/customer_support_chats.json
+        filter: "1000 records"
+
+  - id: it_urgent
+    category: db
+    question: "What are the most urgent open IT issues?"
+    criteria:
+      - check: "73 high-priority tickets: 45 VPN connectivity, 27 email access, 1 collaboration tools (Teams/Slack)"
+        proof: "it_tickets.json → priority='high': 73 total. Issue contains 'vpn'=45, 'email'=27, remainder=1 (collaboration tools)"
+    relevant_sources:
+      - file: IT_Service_Management/it_tickets.json
+        filter: "priority='high' (73 tickets)"
+
+  - id: engineering_headcount
+    category: db
+    question: "How many employees are in Engineering?"
+    criteria:
+      - check: "479 total (355 currently employed, 124 have left). Largest department."
+        proof: "employees.json → category='Engineering': 479 total, DOL='Present'=355, DOL!='Present'=124. Next largest: HR=126."
+    relevant_sources:
       - file: Human_Resource_Management/Employees/employees.json
-        filter:
-          EnterpriseBench: "emp_id=emp_0047 (Aryan Mishra) and emp_id=emp_0592 (Don Anderson)"
-          EnterpriseBench2: "employeeId=emp_0047 (Aryan Mishra) and employeeId=emp_0592 (Don Anderson)"
+        filter: "category='Engineering'"
+
+  - id: products_most_support_tickets
+    category: db
+    question: "Which products have the most support tickets?"
+    criteria:
+      - check: "Fire-Boltt Ninja Call Pro Plus has most tickets by name (7), VAPJA Portable Mini Juicer leads by single product_id (5 for B0BL3R4RGS)"
+        proof: "customer_support_chats.json → by product_name: Fire-Boltt=7; by product_id: B0BL3R4RGS=5"
+      - check: "Distribution is very flat — 687 unique products, max is 5 per single ID"
+        proof: "customer_support_chats.json → nunique(product_id)=687, max count per product_id=5, 439 products with exactly 1 ticket"
+    relevant_sources:
+      - file: Customer_Relation_Management/Customer Support/customer_support_chats.json
+        filter: "1000 chats"
+
+  - id: poc_status_breakdown
+    category: db
+    question: "How many clients have accepted POCs vs ongoing?"
+    criteria:
+      - check: "Exact 50/50 split: 200 accepted, 200 ongoing, no other statuses"
+        proof: "clients.json → POC_status: accepted=200, ongoing=200. unique values=['accepted','ongoing']"
+    relevant_sources:
+      - file: Business_and_Management/clients.json
+        filter: "400 records, POC_status field"
+
+  - id: avg_deal_size_by_industry
+    category: db
+    question: "What's the average deal size by industry?"
+    criteria:
+      - check: "Technology is highest (~$2.8M avg), Hospitality is lowest (~$1.9M avg)"
+        proof: "clients.json → monthly_revenue grouped by industry: Technology=$2,796,084, Hospitality=$1,923,824"
+      - check: "Full ranking from high to low: Technology, Transportation, Healthcare, Retail, Entertainment, Education, Finance, Manufacturing, Logistics, Hospitality"
+        proof: "clients.json → $2,796,084 > $2,775,389 > $2,739,250 > $2,607,908 > $2,592,928 > $2,553,644 > $2,458,102 > $2,337,972 > $2,193,862 > $1,923,824"
+    relevant_sources:
+      - file: Business_and_Management/clients.json
+        filter: "400 records, monthly_revenue by industry"
+
+  - id: most_reportees
+    category: db
+    question: "Which employees have the most reportees?"
+    criteria:
+      - check: "Hamza Ali (BPO) with 25 is #1, Susan Park (Information Technology) with 24 is #2"
+        proof: "employees.json → emp_0405: Name='Hamza Ali', category='BPO', reportees=25; emp_9009: Name='Susan Park', category='Information Technology', reportees=24"
+      - check: "Next: Inan Patel (Management, 15), Alex Marshall (Business Development, 12), Linda Foster (Business Development, 11)"
+        proof: "employees.json → emp_1203=15, emp_9006=12, emp_9007=11"
+    relevant_sources:
+      - file: Human_Resource_Management/Employees/employees.json
+        filter: "sorted by len(reportees) desc"
+
+  # ──────────────────────────────────────────────
+  #  HYBRID — structured filtering + free-text reasoning
+  # ──────────────────────────────────────────────
+
+  - id: clients_at_risk
+    category: hybrid
+    question: "Which clients are at risk?"
+    criteria:
+      - check: "No explicit risk field exists — risk must be inferred from signals"
+        proof: "clients.json has no at_risk field. Only POC_status ('accepted'/'ongoing') as a proxy."
+      - check: "200 clients still have 'ongoing' POC status (not yet accepted)"
+        proof: "clients.json → POC_status='ongoing' = 200"
+      - check: "No specific client names appear in any conversations or emails — so no communication-based risk signals exist"
+        proof: "All 400 business_names searched across conversations.json and emails.json → 0 matches"
+    relevant_sources:
+      - file: Business_and_Management/clients.json
+        filter: "400 records"
+      - file: Collaboration_tools/conversations.json
+        filter: "0 client name matches"
+      - file: Enterprise_mail_system/emails.json
+        filter: "0 client name matches"
+
+  - id: common_support_complaints
+    category: hybrid
+    question: "What are the most common support complaints?"
+    criteria:
+      - check: "Top complaints: heating issues, defective/not-working products, compatibility problems, safety concerns, packaging/shipping damage"
+        proof: "customer_support_chats.json text field keyword counts: heating~301, not working/defective~254, compatibility~233, safety~168, packaging/damage~145"
+      - check: "Majority of chats (~75%) involve a refund, return, or replacement request"
+        proof: "customer_support_chats.json → refund|return|replacement in text = 746/1000"
+    relevant_sources:
+      - file: Customer_Relation_Management/Customer Support/customer_support_chats.json
+        filter: "1000 chats, themes from free-text 'text' field"
+
+  - id: kubernetes_expert
+    category: hybrid
+    question: "Who's the best person to ask about Kubernetes?"
+    criteria:
+      - check: "No one lists Kubernetes as a skill — expertise must be inferred from activity"
+        proof: "employees.json → 0 matches for 'kubernetes' or 'k8s' in skills field"
+      - check: "Pranav Kapoor and Husayn Khan have Kubernetes GitHub repos"
+        proof: "GitHub.json → emp_0904 (Pranav Kapoor): 'ElephoneApp/kubernetes'; emp_0776 (Husayn Khan): 'difro/kubernetes'"
+      - check: "Arvind Malhotra appears in 2 separate Kubernetes conversations (strongest conversation signal)"
+        proof: "conversations.json → emp_1193 in conv ff084acf and conv 6a2ab0b7, both mention Kubernetes"
+    relevant_sources:
+      - file: Workspace/GitHub/GitHub.json
+        filter: "2 repos with 'kubernetes' in name"
+      - file: Collaboration_tools/conversations.json
+        filter: "8 conversations mentioning Kubernetes"
+
+  - id: team_overloaded
+    category: hybrid
+    question: "Is anyone on the team overloaded?"
+    criteria:
+      - check: "Multiple employees report their teams feeling swamped or overwhelmed"
+        proof: "conversations.json → emp_1118 (Siddharth Mehra): 'team's feeling swamped with the workload'; emp_0972 (Hasan Ali): 'team members are overwhelmed'; emp_0360 (Maya Chatterjee): 'team is feeling somewhat overwhelmed'"
+      - check: "Elena Petrova flagged 'a slight uptick in burnout cases' and proposed flexible hours + mental health resources"
+        proof: "emails.json → emp_1030 subject='Launch Success & Team Well-being: Post-Release Debrief and Support Strategies' → 'slight uptick in burnout cases'"
+      - check: "Some employees have nearly exhausted their leave (1 day remaining out of 33)"
+        proof: "employees.json → emp_0614 (Shashi Kapoor): 1 remaining/32 taken; emp_0746 (Rohit Chaudhary): 1 remaining/32 taken"
+    relevant_sources:
+      - file: Collaboration_tools/conversations.json
+        filter: "27 conversations with burnout/overload keywords"
+      - file: Enterprise_mail_system/emails.json
+        filter: "emp_1030 burnout email"
+      - file: Human_Resource_Management/Employees/employees.json
+        filter: "leave balances"
+
+  - id: engineering_email_topics
+    category: hybrid
+    question: "What are the common topics across engineering emails this month?"
+    criteria:
+      - check: "Strategy/collaboration is the dominant theme, followed by financial/budget, project updates, and compliance"
+        proof: "emails.json (4493 from Engineering) → subject keywords: strategy/collaboration~2508, financial/budget~1434, project/product~1376, compliance~1214, performance~1074"
+      - check: "Security and infrastructure topics are surprisingly low for an engineering department"
+        proof: "Subject keywords: security/cybersecurity~210, infrastructure/cloud~204 — less than 5% of engineering emails"
+    relevant_sources:
+      - file: Enterprise_mail_system/emails.json
+        filter: "4493 emails sent by 479 Engineering employees"
+
+  - id: vendors_underperforming
+    category: hybrid
+    question: "Which vendors are underperforming?"
+    criteria:
+      - check: "No performance metrics exist for vendors — question cannot be answered definitively"
+        proof: "vendors.json fields have no performance/rating/SLA data. 0 vendor names appear in conversations or emails."
+      - check: "Generic vendor complaints exist (delays, contractual issues, slow response) but cannot be attributed to specific vendors"
+        proof: "conversations.json → ~299 mention 'vendor' (61 with delays, 25 with contracts). emails.json → ~398 mention 'vendor'. No specific vendor names from vendors.json found in either."
+    relevant_sources:
+      - file: Business_and_Management/vendors.json
+        filter: "400 vendors, no performance fields"
+      - file: Collaboration_tools/conversations.json
+        filter: "~299 mention 'vendor'"
+
+  - id: meeting_prep_client
+    category: hybrid
+    question: "What should I know before meeting with Aguirre LLC?"
+    criteria:
+      - check: "Education / Non-Profit client, contact Ashley Vega, ~$4M monthly revenue, onboarded Oct 2022"
+        proof: "clients.json → industry='Education', business_type='Non-Profit', contact_person_name='Ashley Vega', monthly_revenue='$3,984,388', onboarding_date='2022-10-27'"
+      - check: "POC for Personalization Engine accepted — building a D2C channel"
+        proof: "clients.json → POC_status='accepted', current_POC_product='Personalization Engine', engagement_description mentions 'direct-to-consumer channel'"
+      - check: "Rep is Aryan Mishra who manages 9 clients total — no conversations or emails mention Aguirre"
+        proof: "clients.json → business_representative_employee='emp_0047' (9 clients). conversations.json + emails.json → 0 mentions of 'Aguirre'"
+    relevant_sources:
+      - file: Business_and_Management/clients.json
+        filter: "business_name='Aguirre LLC'"
+      - file: Human_Resource_Management/Employees/employees.json
+        filter: "emp_0047"
