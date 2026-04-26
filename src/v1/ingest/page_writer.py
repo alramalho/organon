@@ -3,7 +3,8 @@ from pathlib import Path
 from textwrap import dedent
 from .models import EntityRecord
 from .entity_index import EntityIndex
-from . import llm
+from .reverse_index import update_reverse_index
+from v1 import llm
 
 
 SYSTEM_PROMPT = dedent("""\
@@ -24,9 +25,12 @@ SYSTEM_PROMPT = dedent("""\
     - Don't include a top-level heading with the entity name — that's in the frontmatter.""")
 
 
-def write_page(record: EntityRecord, entity_index: EntityIndex, output_dir: Path):
-    frontmatter_str = _format_frontmatter(record)
+def write_page(record: EntityRecord, entity_index: EntityIndex, output_dir: Path, force: bool = False):
+    page_path = output_dir / record.entity_type / record.id / "page.md"
+    if page_path.exists() and not force:
+        return
 
+    frontmatter_str = _format_frontmatter(record)
     index_context = _build_index_context(record, entity_index)
 
     user_prompt = dedent(f"""\
@@ -43,9 +47,9 @@ def write_page(record: EntityRecord, entity_index: EntityIndex, output_dir: Path
 
     body = llm.generate(SYSTEM_PROMPT, user_prompt)
 
-    page_path = output_dir / record.entity_type / f"{record.id}.md"
     page_path.parent.mkdir(parents=True, exist_ok=True)
     page_path.write_text(f"{frontmatter_str}\n{body}\n")
+    update_reverse_index(page_path, output_dir)
 
 
 def _format_frontmatter(record: EntityRecord) -> str:

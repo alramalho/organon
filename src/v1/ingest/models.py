@@ -1,5 +1,7 @@
 from dataclasses import dataclass, field
 
+ENTITY_TYPES = {"Person", "Organization", "Product", "Ticket", "Repository", "Knowledge"}
+
 
 @dataclass
 class EntityRecord:
@@ -15,3 +17,5 @@ class CommunicationRecord:
     date: str
     participants: list[str]
     raw_data: dict
+    comm_type: str = ""
+    comm_id: str = ""

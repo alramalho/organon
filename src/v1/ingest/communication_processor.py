@@ -1,8 +1,48 @@
+import hashlib
+import json
+import re
+import threading
 from pathlib import Path
 from textwrap import dedent
 from .models import CommunicationRecord
 from .entity_index import EntityIndex
-from . import llm
+from .reverse_index import update_reverse_index
+from v1 import llm
+
+
+def _comm_hash(comm: CommunicationRecord) -> str:
+    raw = json.dumps(comm.raw_data, sort_keys=True)
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
+class CommCheckpoint:
+    def __init__(self, output_dir: Path):
+        self._path = output_dir / ".comms_checkpoint"
+        self._lock = threading.Lock()
+        self._seen: set[str] = set()
+        if self._path.exists():
+            self._seen = set(self._path.read_text().splitlines())
+
+    def is_done(self, comm: CommunicationRecord) -> bool:
+        return _comm_hash(comm) in self._seen
+
+    def mark_done(self, comm: CommunicationRecord):
+        h = _comm_hash(comm)
+        with self._lock:
+            self._seen.add(h)
+            with open(self._path, "a") as f:
+                f.write(h + "\n")
+
+
+_page_locks: dict[str, threading.Lock] = {}
+_page_locks_lock = threading.Lock()
+
+
+def _get_page_lock(page_path: str) -> threading.Lock:
+    with _page_locks_lock:
+        if page_path not in _page_locks:
+            _page_locks[page_path] = threading.Lock()
+        return _page_locks[page_path]
 
 
 SYSTEM_PROMPT = dedent("""\
@@ -19,32 +59,51 @@ SYSTEM_PROMPT = dedent("""\
     - A notable collaboration or relationship
     - Something that would help someone understand what this person/org is currently working on
 
-    If you decide to update, rewrite the full article body (not the frontmatter) incorporating the new information. Preserve existing content — extend or invalidate specific parts, don't rewrite from scratch.
+    Respond with one of three options:
 
-    If the communication is not notable, respond with exactly: NO_UPDATE
+    1. If not notable:
+    NO_UPDATE
+
+    2. If it adds new information without contradicting existing content:
+    EXTEND
+    <full updated article body>
+
+    3. If it contradicts or overrides existing information:
+    INVALIDATE
+    <full updated article body>
 
     Rules:
     - Use [[Type/id|Display Name]] syntax for entity references.
     - Maintain the existing section structure where possible.
-    - When new info contradicts existing info on the same topic, replace the old with the new (state-carrying).
-    - When new info adds to a different topic, append (cumulative).""")
+    - Don't include the frontmatter — only the body.""")
 
 
 def process_communication(
     comm: CommunicationRecord,
     entity_index: EntityIndex,
     output_dir: Path,
+    checkpoint: CommCheckpoint | None = None,
 ):
+    if checkpoint and checkpoint.is_done(comm):
+        return
+
     for participant_id in comm.participants:
         entry = entity_index.get_by_id(participant_id)
         if not entry:
             continue
 
-        page_path = output_dir / entry.entity_type / f"{entry.id}.md"
+        page_path = output_dir / entry.entity_type / entry.id / "page.md"
         if not page_path.exists():
             continue
 
-        current_content = page_path.read_text()
+        page_lock = _get_page_lock(str(page_path))
+
+        # read current content under lock
+        with page_lock:
+            current_content = page_path.read_text()
+
+        frontmatter, _ = _split_frontmatter(current_content)
+        last_talked = _get_last_talked_about_at(frontmatter)
 
         index_lines = []
         for pid in comm.participants:
@@ -64,15 +123,54 @@ def process_communication(
             Other participants:
             {index_context}
 
-            Should this update the article? If yes, write the full updated body. If no, respond with NO_UPDATE.""")
+            Should this update the article? Respond with NO_UPDATE, EXTEND, or INVALIDATE followed by the updated body.""")
 
         result = llm.generate(SYSTEM_PROMPT, user_prompt)
+        result = result.strip()
 
-        if result.strip() == "NO_UPDATE":
+        if result == "NO_UPDATE":
             continue
 
-        frontmatter, _ = _split_frontmatter(current_content)
-        page_path.write_text(f"{frontmatter}\n{result}\n")
+        action, body = _parse_response(result)
+        if not body:
+            continue
+
+        comm_date = comm.date[:10]
+
+        # write under lock to avoid race conditions
+        with page_lock:
+            current_content = page_path.read_text()
+            frontmatter, _ = _split_frontmatter(current_content)
+            last_talked = _get_last_talked_about_at(frontmatter)
+
+            if action == "INVALIDATE" and last_talked and comm_date < last_talked:
+                continue
+
+            new_frontmatter = _set_last_talked_about_at(frontmatter, comm_date)
+            page_path.write_text(f"{new_frontmatter}\n{body}\n")
+            update_reverse_index(page_path, output_dir)
+
+    if checkpoint:
+        checkpoint.mark_done(comm)
+
+
+def _parse_response(result: str) -> tuple[str, str]:
+    for action in ("EXTEND", "INVALIDATE"):
+        if result.startswith(action):
+            body = result[len(action):].strip()
+            return action, body
+    return "EXTEND", result
+
+
+def _get_last_talked_about_at(frontmatter: str) -> str | None:
+    match = re.search(r'last_talked_about_at:\s*(.+)', frontmatter)
+    return match.group(1).strip() if match else None
+
+
+def _set_last_talked_about_at(frontmatter: str, date: str) -> str:
+    if "last_talked_about_at:" in frontmatter:
+        return re.sub(r'last_talked_about_at:\s*.+', f'last_talked_about_at: {date}', frontmatter)
+    return frontmatter.replace("---\n", f"---\nlast_talked_about_at: {date}\n", 1)
 
 
 def _format_communication(comm: CommunicationRecord) -> str:

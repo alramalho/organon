@@ -1,1 +1,7 @@
 **.pyc
+output/
+output4/
+output_qwen/
+output_backup/
+eval_results.json
+src/organon.egg-info/

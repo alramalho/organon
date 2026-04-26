@@ -1,0 +1,17 @@
+[project]
+name = "organon"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "google-genai",
+    "python-dotenv",
+    "pyyaml",
+    "rank-bm25",
+    "sqlite-vec",
+]
+
+[project.scripts]
+organon-ingest = "v1.ingest.main:cli"
+
+[tool.setuptools.packages.find]
+where = ["src"]
